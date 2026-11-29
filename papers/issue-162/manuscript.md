@@ -366,19 +366,19 @@ states it without the build files.
 
 | claim key | section | the sentence it supports |
 |---|---|---|
-| `bonferroni-lower` | 2 | The lower end of that set for an intersection of r events is the inclusion-exclusion bound, and the literature's business has been improving it, not questioning it. |
-| `bounds-stated-not-attained` | 2 | The literature states these bounds for dependent risks and optimises under them; what it does not do is take the quote's own figure and ask which end of the set it is. |
-| `frechet-class` | 2 | Given the marginals and nothing else, the object is the Fréchet class: the set of joint laws with those marginals, whose extremes are the classical bounds. |
-| `correlation-measured` | 3 | Correlated failure is a measured property of production systems, in disks, in racks, in networks and in power, not a hypothetical. |
-| `placement-under-correlation` | 3 | The copyset line answers the same worry from the design side: assume the dependence, constrain which replicas may fail together, and compute the resulting loss rate. |
-| `quorum-availability` | 3 | Quorum systems make the same trade in the availability direction, and their probabilistic variants exist precisely because a fixed quorum's availability is a function of which nodes fail together. |
-| `redundancy-defeated` | 3 | Adding replicas under dependence is not a monotone improvement, and the failure-mode literature has said so for decades: common-cause models are the standard repair. |
-| `durability-models` | 4 | A durability figure is produced by an MtTDL-style model whose inputs are per-device rates and whose arithmetic is the independence product the quote repeats. |
-| `erasure-arithmetic` | 4 | Erasure coding changes the arithmetic and the engineering of that model — it does not change what the marginals identify. |
-| `sla-promise` | 4 | The number is then published as a promise, in a service-level objective or a durability claim, where the reader is a customer and not a reviewer. |
-| `assumption-sensitivity` | 5 | The reliability-reporting literature already knows that a quoted failure probability inherits its assumptions, and treats that as a sensitivity question rather than a reporting one. |
-| `diversification-fallacy` | 5 | The same arithmetic is a named fallacy elsewhere: zero correlation is not independence, and diversification computed under one coupling fails under another. |
-| `rare-event-cost` | 5 | Estimating a probability at the far tail is a research programme of its own: the standard answer is importance sampling or extreme-value extrapolation, each with its own assumption about the tail it is extrapolating into. |
+| `bonferroni-lower` | 2 | For an intersection of r events the lower extreme is the inclusion–exclusion bound, and the statistics literature's business there has been to sharpen that bound rather than to question the framing: improved Bonferroni inequalities, sharp forms, and graph-theoretic generalisations are all refinements of the same inequality [...]. |
+| `bounds-stated-not-attained` | 2 | The applied literature computes bounds for dependent risks in order to optimise under them, and it treats the bound as a tool for allocation rather than as a statement about a quoted number [...]. |
+| `frechet-class` | 2 | That set, not a point, is what the marginals determine [...]. |
+| `correlation-measured` | 3 | Production data shows correlated failure across every layer that a replication argument assumes independent: latent sector errors and data corruption within a disk population, whole-rack and whole-cluster correlated failures, geographically correlated network failures, and grid outage statistics [...]. |
+| `placement-under-correlation` | 3 | The copyset line accepts a dependence model as an input, constrains which replicas may fail together, and computes the resulting loss rate [...]. |
+| `quorum-availability` | 3 | Quorum systems make the trade in the availability direction, with probabilistic quorum variants introduced because availability depends on which nodes fail together [...]. |
+| `redundancy-defeated` | 3 | The consequence has been known in the failure-mode literature for decades: under common-cause failure, adding replicas is not a monotone improvement, and the standard apparatus — common-cause models, shared-cause parameters, k-out-of-n systems with correlated failures — exists to price exactly that [...]. |
+| `durability-models` | 4 | A durability figure is produced by a model whose inputs are per-device rates and whose arithmetic is the independence product: mean-time-to-data-loss computations for replicated and erasure-coded stores, RAID analyses, and the reliability sections of storage systems papers all instantiate it [...]. |
+| `erasure-arithmetic` | 4 | Erasure coding changes the arithmetic and a great deal of the engineering — it lowers the redundancy cost of a given tolerance under the same independence assumption — without changing what the marginals identify [...]. |
+| `sla-promise` | 4 | The result is then published as a promise: a durability or availability claim in a service-level objective, an object-storage redundancy description, or a contract [...]. |
+| `assumption-sensitivity` | 5 | The reliability-reporting literature already recognises that a quoted failure probability inherits its assumptions and treats the question as sensitivity analysis [...], and outside engineering the same arithmetic has a name: diversification computed under one coupling fails under another, and zero correlation is not independence [...]. |
+| `diversification-fallacy` | 5 | The reliability-reporting literature already recognises that a quoted failure probability inherits its assumptions and treats the question as sensitivity analysis [...], and outside engineering the same arithmetic has a name: diversification computed under one coupling fails under another, and zero correlation is not independence [...]. |
+| `rare-event-cost` | 5 | Estimating a probability at the far tail is a research programme with its own assumptions: importance sampling and rare-event simulation, extreme-value extrapolation, large-deviation and Chernoff-type bounds — each of which is a model of the tail being extrapolated into [...]. |
 
 Where a registry record holds a person's whole name in one field and no second field holds the rest,
 the entry prints the name as stored and the list orders it by what the entry prints, rather than

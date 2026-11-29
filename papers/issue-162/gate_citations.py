@@ -530,7 +530,59 @@ def claim_owner():
     return owner
 
 
-def render_claims_map(nums):
+CLUSTER = re.compile(r"\[\d+(?:,\s*\d+)*\]")
+
+
+def sentence_with(text, cid):
+    """The sentence of the authored manuscript that carries claim `cid`'s marker.
+
+    Derived, not authored. The column this feeds is headed "the sentence it supports", so the only
+    honest source for it is the manuscript: before this function existed the column printed the
+    claim's `claim=` field, a hand-written summary, and 0 of the 13 printed strings occurred in the
+    paper while the section numbers beside them were right. A reader reached the passage and could
+    not find the words they were handed.
+
+    A marker is NOT a sentence boundary. Two claims can be supported by one sentence (the
+    `assumption-sensitivity` / `diversification-fallacy` pair is exactly that), and cutting at a
+    marker would print a fragment beginning "and ..." that reads like a truncation.
+    """
+    m = re.search(r"\{\{c:%s\}\}" % re.escape(cid), text)
+    if not m:
+        return None
+    a = text.rfind("\n\n", 0, m.start())
+    a = 0 if a < 0 else a + 2
+    b = text.find("\n\n", m.end())
+    b = len(text) if b < 0 else b
+    seg = text[a:b]
+    rel = m.start() - a
+    start = 0
+    for k in range(rel - 1):
+        if seg[k] in ".?!" and seg[k + 1] == " ":
+            start = k + 2
+    end = len(seg)
+    for k in range(rel, len(seg)):
+        if seg[k] in ".?!" and (k + 1 == len(seg) or seg[k + 1] == " "):
+            end = k + 1
+            break
+    sent = seg[start:end]
+    sent = re.sub(r"\{\{c:[a-z0-9-]+\}\}", "[...]", sent)
+    sent = re.sub(r"\*\*|\*|`", "", sent)
+    return " ".join(sent.split())
+
+
+def normalise_prose(text):
+    """Whitespace-collapsed, emphasis-stripped text with every printed cluster as `[...]`.
+
+    One function, used by both the row builder and the check that reads it back: a check holding its
+    own copy of the normaliser compares the copy, not the product.
+    """
+    text = re.sub(r"\{\{c:[a-z0-9-]+\}\}", "[...]", text)
+    text = CLUSTER.sub("[...]", text)
+    text = re.sub(r"\*\*|\*|`", "", text)
+    return " ".join(text.split())
+
+
+def render_claims_map(nums, text):
     """The claim key -> the section and sentence it supports, rendered from the placements.
 
     Every entry names a claim key in its author parentheses and the body carries numbers, because the
@@ -545,7 +597,8 @@ def render_claims_map(nums):
     for cl in sorted((c for c in CLAIMS if c["id"] in printed),
                      key=lambda c: (int(c["section"]), c["id"])):
         rows.append("| `%s` | %s | %s |" % (cl["id"], cl["section"],
-                                            cl["claim"].replace("|", "/")))
+                                            (sentence_with(text, cl["id"])
+                                             or "**no sentence in this manuscript carries this key**").replace("|", "/")))
     return "\n".join(rows)
 
 
@@ -682,7 +735,7 @@ def main(argv=None):
     # row, and a row for a key no entry carries, are both things a reader meets.
     own = claim_owner()
     printed_ids = sorted(set(own[k]["id"] for k in nums if k in own))
-    table = render_claims_map(nums)
+    table = render_claims_map(nums, text)
     table_ids = sorted(set(re.findall(r"^\| `([a-z0-9-]+)` \|", table, re.M)))
     if CLAIMS_MARK not in text:
         fails.append("C5 the manuscript carries no %s marker, so the claim keys printed on its "
@@ -731,6 +784,41 @@ def main(argv=None):
                 fails.append("C6 the printed list is out of order at %r then %r"
                              % (order_by_number[i - 1], order_by_number[i]))
                 break
+    # C7 the table's third column IS a sentence of this paper. It is derived from the manuscript by
+    # sentence_with() and read back here against the assembled product. Before this check the column
+    # printed the claim's authored `claim=` summary: 0 of the 13 printed strings occurred anywhere in
+    # the paper, while the section numbers beside them were right and every count stayed green. A
+    # reader reached the passage and could not find the words they were handed.
+    #
+    # The table is removed from the haystack before searching, because the table is in the rendered
+    # product: a check that searched the product including its own output would find every row inside
+    # itself and pass on anything. If the table cannot be located the check says so rather than
+    # searching nothing.
+    if table not in rendered:
+        fails.append("C7 the key table could not be located in the rendered product, so this check "
+                     "cannot exclude it from what it searches")
+        body_norm = None
+    else:
+        body_norm = normalise_prose(rendered.replace(table, "").split("## References")[0])
+    sentence_seen = {}
+    for line in rendered.split("\n"):
+        m = re.match(r"^\| `([a-z0-9-]+)` \| (\d+) \| (.+) \|$", line)
+        if not m or body_norm is None:
+            continue
+        cid, cell = m.group(1), m.group(3).strip()
+        if "no sentence in this manuscript carries this key" in cell:
+            fails.append("C7 claim key %r has no sentence in this manuscript carrying its marker"
+                         % cid)
+            continue
+        if normalise_prose(cell) not in body_norm:
+            fails.append("C7 the sentence printed for claim key %r does not occur in this paper"
+                         % cid)
+            continue
+        sentence_seen.setdefault(normalise_prose(cell), []).append(cid)
+    if sentence_seen:
+        notes.append("%d claim key(s) name %d distinct sentence(s) of this manuscript"
+                     % (sum(len(v) for v in sentence_seen.values()), len(sentence_seen)))
+
     if GRID_MARK in text:
         grid = render_grid()
         if grid is None:
@@ -752,6 +840,7 @@ def main(argv=None):
     print("  [ok]   every claim cited, every citation owned by a claim")
     print("  [ok]   floor met in distinct cited records")
     print("  [ok]   every claim key printed on an entry resolves to a section of this paper")
+    print("  [ok]   every claim key's printed sentence occurs in this paper, table excluded from the search")
     if args.list:
         sys.stdout.write("\n" + render_list(corpus, nums))
     if args.report:
