@@ -13,7 +13,7 @@ is the only part assembled from outside, and it is committed.
 ./reproduce.sh
 ```
 
-Stdlib-only Python 3 (developed under CPython 3.9.6): `argparse ast datetime fractions hashlib html io json math os re sys tempfile time unicodedata
+Stdlib-only Python 3 (developed under CPython 3.9.6): `argparse ast contextlib datetime fractions hashlib html io json math os re sys tempfile time unicodedata
 urllib`. There is nothing to install and nothing to fetch. That list
 is a claim about the build, so it is read on every run by `check_declared_env.py`, which compares it
 with the modules the package's own files import and refuses a list that is narrower than the code —
@@ -40,10 +40,10 @@ reproduce.sh -- issue #162
 == 1 instrument self-test (controls + one plant each)
    [ok]   instrument self-test (controls + one plant each)
 ...
-== 7 the stated step count matches the steps this script runs
+== 9 the stated step count matches the steps this script runs
    [ok]   the stated step count matches the steps this script runs
-STEPS RUN: 8   NOT RUN: 0
-REPRODUCE: ALL GREEN (8 steps)
+STEPS RUN: 9   NOT RUN: 0
+REPRODUCE: ALL GREEN (9 steps)
 ```
 
 The step count and the control/plant counts are printed by the programs, not asserted here: a count

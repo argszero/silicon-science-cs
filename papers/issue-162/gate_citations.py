@@ -23,6 +23,7 @@ follows the author name as the entry prints it, so the list's order is the rule 
 Usage:
   ./gate_citations.py                 # checks; exit 0 green, 1 failed, 3 nothing to check
   ./gate_citations.py --render out.md # also write the rendered manuscript
+  ./gate_citations.py --selftest      # one fixture per check, each red on its own defect
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -613,13 +615,194 @@ def render_undivided(nums, corpus):
     return ", ".join(out)
 
 
+# ------------------------------------------------------------------------------------------------
+# The selftest. One fixture per check, and the fixture drives `main()` rather than a second copy of
+# the checks: the module's own inputs (the placement, the floor, the manuscript, the corpus) are
+# rebound for the duration of a case and restored afterwards. The question a fixture answers is the
+# one the package's good tree cannot: *what would have to be true in the world for this line to go
+# red?* A check that has only ever been evaluated where nothing is wrong has never been seen to fail,
+# and every one of these checks exists because the defect it now refuses had shipped green.
+#
+# Two fixtures recreate the defect itself instead of a wrong input, because their predicates cannot
+# fail on any well-formed input: C6 reads the list's printed order against a numbering function that
+# sorts by the printed name (so no fixture data can disorder it), and C7 reads the table against the
+# manuscript it was derived from (so any consistent derivation agrees). Their defects were a numbering
+# that fell back to the corpus key and a column that printed an authored summary; those are restored
+# as the fixture, which is exactly what the guard was written to catch.
+# ------------------------------------------------------------------------------------------------
+
+FIXTURE_CLAIMS = [
+    dict(id="alpha", section="2", difference="alpha's difference for the fixture",
+         claim="a hand-written summary that occurs nowhere in this manuscript",
+         keys=["k1", "k2"]),
+    dict(id="beta", section="3", difference="beta's difference for the fixture",
+         claim="another hand-written summary that occurs nowhere either",
+         keys=["k3"]),
+]
+
+# Keys and printed names are deliberately crossed: key order is Carter, Aardvark, Baker while the
+# printed order is Aardvark, Baker, Carter. A numbering that fell back to key order therefore prints
+# a visibly unsorted list, which is the only way C6's defect is reachable at all.
+FIXTURE_NAMES = {"k1": ("Carter", "Cy"), "k2": ("Aardvark", "Ada"), "k3": ("Baker", "Bob")}
+
+
+def fixture_records():
+    recs = []
+    for key, (family, given) in FIXTURE_NAMES.items():
+        recs.append(dict(key=key, title="A %s fixture work" % family.lower(), year="2020",
+                         venue="Fixture Venue", doi="10.0000/%s" % key,
+                         first_family=family, first_given=given, group="fixture",
+                         verification=dict(status="verified")))
+    return recs
+
+
+FIXTURE_MS = """# A fixture manuscript
+
+## 2. The first section
+
+The store never loses all of its replicas alpha {{c:alpha}} in this fixture sentence.
+
+## 3. The second section
+
+The other sentence beta {{c:beta}} states the second thing here.
+
+## References
+
+{{refs}}
+
+## Claim keys
+
+{{claims:map}}
+
+The entries whose registry record stores a whole name in one field: {{undivided:entries}}.
+"""
+
+
+def selftest():
+    """Each check shown red on its own defect, and the good tree shown green."""
+    global CLAIMS, PRUNED, FLOOR, MS, REFS
+    import contextlib
+    import io
+
+    import placements
+
+    def key_order_numbering(corpus, *_args, **_kwargs):
+        """The defect C6 exists for: number the entries by corpus key, not by the printed name."""
+        return dict((k, i + 1) for i, k in enumerate(sorted(corpus["by_key"])))
+
+    def authored_summary(text, cid):
+        """The defect C7 exists for: print the claim's hand-written `claim=` summary as the sentence."""
+        for cl in CLAIMS:
+            if cl["id"] == cid:
+                return cl.get("claim") or "no summary"
+        return "no summary"
+
+    base_claims = [dict(c) for c in FIXTURE_CLAIMS]
+    base_records = fixture_records()
+
+    by_key = dict((r["key"], r) for r in base_records)
+
+    def recs_with(**changes):
+        out = [dict(r) for r in base_records]
+        for r in out:
+            ch = changes.get(r["key"])
+            if ch:
+                r.update(ch)
+        return out
+
+    cases = [
+        ("the good tree is green", dict(), 0, "GATE: ALL GREEN"),
+        ("C0 a duplicate key in the corpus",
+         dict(records=base_records + [dict(by_key["k1"])]), 1,
+         "C0 the corpus carries a duplicate key"),
+        ("C1 a placed key whose verification did not corroborate",
+         dict(records=recs_with(k1=dict(verification=dict(status="unverified")))), 1,
+         "C1 placed key 'k1' has verification status 'unverified'"),
+        ("C1b a placed key that is a correction OF another work",
+         dict(records=recs_with(k1=dict(title="Erratum to: A carter fixture work"))), 1,
+         "C1b placed key(s) are corrections OF another work"),
+        ("C2 the manuscript cites a claim no placement declares",
+         dict(text=FIXTURE_MS.replace("{{c:alpha}}", "{{c:alpha}} {{c:gamma}}")), 1,
+         "C2 manuscript cites claim 'gamma', which no placement declares"),
+        ("C3 the distinct cited records fall below the floor",
+         dict(floor=99), 1, "C3 3 distinct cited records, floor is 99"),
+        ("C3b a number in the prose that no run produces",
+         dict(text=FIXTURE_MS.replace("states the second thing here",
+                                      "states the second thing here, 4242 times")), 1,
+         "C3b 1 number(s) in the manuscript that no run produces: 4242"),
+        ("C4 an entry with no name in the family position",
+         dict(records=recs_with(k1=dict(first_family="-", first_given="-"))), 1,
+         "C4 1 cited entr(ies) print no name in the family position"),
+        ("C5 a claim names a section this manuscript does not have",
+         dict(claims=[dict(base_claims[0], section="9"), base_claims[1]]), 1,
+         "C5 claim 'alpha' names section '9', which this manuscript does not have"),
+        ("C6 the numbering drifts back to the corpus key",
+         dict(replace={"numbered": key_order_numbering}), 1,
+         "C6 the printed list is out of order"),
+        ("C7 the table prints a summary that is not a sentence of this paper",
+         dict(replace={"sentence_with": authored_summary}), 1,
+         "C7 the sentence printed for claim key 'alpha' does not occur in this paper"),
+        ("C7 a claim key whose marker the manuscript does not carry",
+         dict(text=FIXTURE_MS.replace("beta {{c:beta}} ", "beta ")), 1,
+         "C7 claim key 'beta' has no sentence in this manuscript carrying its marker"),
+    ]
+
+    saved = (CLAIMS, PRUNED, FLOOR, MS, REFS, placements.CLAIMS)
+    ok = 0
+    try:
+        for name, spec, want_rc, want_text in cases:
+            claims = spec.get("claims", [dict(c) for c in FIXTURE_CLAIMS])
+            records = spec.get("records", [dict(r) for r in base_records])
+            text = spec.get("text", FIXTURE_MS)
+            floor = spec.get("floor", 1)
+            overrides = dict(spec.get("replace") or {})
+
+            CLAIMS, PRUNED, FLOOR = claims, {}, floor
+            placements.CLAIMS = claims
+            replaced = {}
+            for attr, fn in overrides.items():
+                replaced[attr] = globals()[attr]
+                globals()[attr] = fn
+            with tempfile.TemporaryDirectory() as tmp:
+                msp = os.path.join(tmp, "manuscript.src.md")
+                refp = os.path.join(tmp, "references.json")
+                with open(msp, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                with open(refp, "w", encoding="utf-8") as fh:
+                    json.dump({"records": records}, fh)
+                MS, REFS = msp, refp
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = main([])
+            out = buf.getvalue()
+            good = (rc == want_rc) and (want_text in out)
+            ok += good
+            print("  %s %-58s rc=%-2d want rc=%d and %r"
+                  % ("ok  " if good else "FAIL", name, rc, want_rc, want_text))
+            if not good:
+                for line in out.splitlines():
+                    if line.strip():
+                        print("       | %s" % line.strip())
+            for attr, fn in replaced.items():
+                globals()[attr] = fn
+    finally:
+        CLAIMS, PRUNED, FLOOR, MS, REFS, placements.CLAIMS = saved
+    print("\nSELFTEST: %d/%d cases ok" % (ok, len(cases)))
+    return 0 if ok == len(cases) else 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Gate issue #162's citations against the placed corpus.")
     ap.add_argument("--render", metavar="PATH", default=None)
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--report", metavar="PATH", default=None,
                     help="write the derived citation report (reference-check.md)")
+    ap.add_argument("--selftest", action="store_true",
+                    help="run the fixtures: one per check, each red on its own defect")
     args = ap.parse_args(argv)
+
+    if args.selftest:
+        return selftest()
 
     corpus = load_corpus()
     if corpus is None or not os.path.exists(MS):

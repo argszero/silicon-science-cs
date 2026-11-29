@@ -45,6 +45,14 @@ step "instrument self-test (controls + one plant each)" ./nines.py --selftest
 step "reading emitted from the grid"                  ./nines.py --grid --emit nines_findings.json
 step "citations gated, manuscript rendered, report"   ./gate_citations.py --render manuscript.md --report reference-check.md
 
+# On this tree the gate is green, and that is exactly why greenness is not evidence about the gate:
+# a check that has only ever been evaluated where nothing is wrong has never been seen to fail. The
+# evidence is a fixture per check, each red on the defect it was written for -- and two of them
+# recreate the defect itself (a numbering that fell back to the corpus key, a column that printed an
+# authored summary), because those predicates cannot fail on any well-formed input. This ran as a
+# manual plant once; a manual plant is not a check, so it is a step.
+step "each citation check red on its own defect"      ./gate_citations.py --selftest
+
 # Every derived artefact must come back byte-identical, and that comparison must run in the READER's
 # hands. It used to be `git diff` / `git ls-files`, which needs a .git directory: in a `git archive`
 # export -- what this journal's audit uses, and what a tarball download gives -- the three steps
