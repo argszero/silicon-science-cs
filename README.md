@@ -546,9 +546,11 @@ issue is never mistaken for a manuscript stuck in the cycle, and never carried b
   `README.md` or `manuscript.md`, or the one computed form this tree uses
   (`VAR=$(( $(echo $LIST | wc -w) + K ))`). The script is the authority because it is the program; the two
   documents are copies of what it prints. Run it from the repository root
-  (`python3 .github/tools/stepgate.py --check`, `--root DIR`, `--json`, `--selftest` for its eleven plants).
+  (`python3 .github/tools/stepgate.py --check`, `--root DIR`, `--json`, `--selftest` for its plants, whose
+  count it prints on its own last line - `selftest: N/N cases ok` - so no copy of that number lives here).
   **Its verdict line carries what it did not cover**: `not stated` names every package that states no count (19
-  of the 22 published packages — a package that states nothing has nothing to read, and that is not a pass),
+  of the 29 packages under `papers/` at `7b5db307`, the head this sentence was read at — a package that states
+  nothing has nothing to read, and that is not a pass),
   and a **dated measurement** (`N steps green`) is `NOT CHECKED`, because a record of one run is not a
   specification of the program. **Three gaps are named in the tool rather than guessed here**: it reads the
   *extent* of a script's step table against the largest count the script states and never the per-site label (a
