@@ -112,6 +112,19 @@ figures, so a `PASS` can never be read as "every claim agrees", and every owned 
 is still printed, with the issue and the clock that own it. A record that exists and
 cannot be read is itself a finding: a broken record must not quietly excuse anything.
 
+A claim enters the `agree` figure **only if this gate compared it**: a claim whose
+tier the script's own statement cannot reach is `NOT CHECKED`, and it is neither
+agreement nor a finding. The same rule binds a package's own verdict line - a package
+whose every claim fell in that band takes `NOT CHECKED` there, never `PASS` - and the
+two are one rule because the second is what the first is summed over. Both were false
+until R720, and the consequential half is the tree verdict: while unchecked claims were
+summed into `agree`, that figure was non-zero whenever any package stated a claim the
+script could not reach, so the `NOT RUN` guard below could not fire and a tree on which
+**nothing had been compared** answered `PASS`. The record that caught it was the tree's
+own: `.github/corrections.json` states, of `papers/issue-149`, that this gate *"reports
+this package's two document claims as NOT CHECKED ... never that the claims now agree"*,
+while the tally was counting exactly those two as agreeing.
+
 Verdict: `STEPGATE: PASS` (no disagreement is unowned - every claim agrees, or the ones
 that do not are owned by an open round, printed with its issue and clock), `STEPGATE:
 FAIL` (at least one disagreement no open round owns, or the record cannot be read; one
@@ -256,7 +269,7 @@ def read_package(root, name):
     pkg = os.path.join(root, "papers", name)
     script = read_script(os.path.join(pkg, SCRIPT))
     rec = {"package": name, "claims": [], "statements": [], "findings": [],
-           "notes": [], "unchecked": [], "verdict": "not stated"}
+           "notes": [], "unchecked": [], "agreed": 0, "verdict": "not stated"}
     if script is None:
         rec["unchecked"].append("no %s" % SCRIPT)
         return rec
@@ -320,6 +333,8 @@ def read_package(root, name):
                  "text": "%s:%d states %d steps (%s); %s:%s states %d"
                          % (carrier, no, n, tier, SCRIPT,
                             site if site is not None else "?", want)})
+        else:
+            rec["agreed"] += 1
     if script["table_max"] is not None and stated:
         largest = max(n for _t, n, _no in stated)
         if script["table_max"] != largest:
@@ -331,9 +346,14 @@ def read_package(root, name):
                          "count is %d" % (SCRIPT, script["table_max"], largest)})
     if rec["findings"]:
         rec["verdict"] = "FAIL"
-    elif not rec["claims"] and rec["unchecked"]:
-        # it states something, and this gate could not read it: naming that as
-        # `not stated` would say the package is silent when it is not.
+    elif not rec["agreed"] and rec["unchecked"]:
+        # nothing this package states was compared with the program: either it has no
+        # claim at all, or every claim it has fell in a tier the script's own statement
+        # cannot reach. Naming that `not stated` would say the package is silent when it
+        # is not, and naming it `PASS` would say it agrees when nothing was read - so
+        # the package takes the band its claims took. Measured at R720, over this
+        # repository's own tree at `7b5db307`: four packages (issue-149, -155, -158,
+        # -162) printed `PASS` over nine claims of which none was compared.
         rec["verdict"] = "NOT CHECKED"
     return rec
 
@@ -436,10 +456,16 @@ def read_tree(root, today=None):
         report["stated"] += 1
         if rec["verdict"] == "NOT CHECKED":
             report["not_checked"] += 1
-        if rec["verdict"] == "FAIL":
+        elif rec["verdict"] == "FAIL":
             report["disagree"] += len(rec["findings"])
         else:
-            report["agree"] += len(rec["claims"])
+            # only a claim this gate actually compared may be counted as agreeing. The
+            # unchecked ones are named on their own line and must not widen this figure:
+            # with them in it, `agree` is non-zero whenever any package states a claim
+            # the script's own count cannot reach, so the tree's `NOT RUN` guard below
+            # (`agree == 0`) could never fire and a tree where nothing was compared
+            # would answer `PASS`.
+            report["agree"] += rec["agreed"]
         for f in rec["findings"]:
             where = "%s/%s" % (name, f["site"]) if f["site"] else name
             owner, why_not = _owner(name, f["site"], rounds, today)
@@ -743,6 +769,18 @@ def selftest():
                                "Measured 2026-10-20: 28 steps green.\n"},
                               "NOT RUN", 2, ["NOT CHECKED", "28 steps",
                                              "no claim was compared"]),
+            # a package whose only claim the script's own statement cannot reach: the
+            # README states a count, the script states none this gate reads, so nothing
+            # is compared. Such a package must NOT print PASS, its claims must not enter
+            # the agree figure, and with nothing compared the tree is NOT RUN, not PASS.
+            # This is the shape issue-149 / -155 / -158 / -162 had at `7b5db307`, where
+            # four packages printed PASS over nine claims none of which was read (R720).
+            "claim-unreadable": ({"papers/issue-10/reproduce.sh":
+                                  "#!/usr/bin/env bash\nset -u\n"
+                                  "echo REPRODUCE: ALL GREEN\n",
+                                  "papers/issue-10/README.md": README_ONE % "10"},
+                                 "NOT RUN", 2, ["NOT CHECKED", "states 10 steps",
+                                                "no claim was compared"]),
             # a package that states nothing is `not stated`, never a pass - and a tree
             # in which nothing is stated is this gate's NOT RUN, not its PASS
             "silent": ({"papers/issue-10/reproduce.sh":
