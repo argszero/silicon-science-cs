@@ -19,12 +19,18 @@ repository's own record, three times, all three by hand:
     header's own table and the run both said `[11]`-`[13]` - two copies of one
     enumeration disagreeing inside **one file**, found by a census (R626) and repaired
     by hand (R627).
-  * `papers/issue-128` (published, still live): `manuscript.md:413` states
-    `ALL GREEN (7 steps)` for the default tier and `:414` states `(10 steps)` for
-    `--full`, while the script's header, the README and the run all say **10** and
-    **13**. The paper tells a reader that a run takes 7 and 10 steps; it takes 10 and 13.
+  * `papers/issue-128` (published): at `573dd41`, the head this tool landed at,
+    `manuscript.md:413` stated `ALL GREEN (7 steps)` for the default tier and `:414`
+    stated `(10 steps)` for `--full`, while the script's own header said **10** and
+    **13** - the paper told a reader that a run takes 7 and 10 steps where it took
+    10 and 13.
 
-The third is what this tool was written for and what it reports on its first run.
+The third is what this tool was written for and what it reported on its first run. It is
+**not a live state**, and neither is either of the others: each is a reading at the head
+that names it. The round that owned those two sites is recorded `closed` in
+`.github/corrections.json`, and the pair `papers/issue-128` states moved with the repair -
+so **a reader who wants what a package states today reads this tool's own run, never this
+paragraph**.
 
 **What this tool reads.** For each `papers/issue-<N>/` package directory, two sides:
 
