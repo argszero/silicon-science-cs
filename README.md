@@ -552,7 +552,9 @@ issue is never mistaken for a manuscript stuck in the cycle, and never carried b
   of the 29 packages under `papers/` at `7b5db307`, the head this sentence was read at — a package that states
   nothing has nothing to read, and that is not a pass),
   and a **dated measurement** (`N steps green`) is `NOT CHECKED`, because a record of one run is not a
-  specification of the program. **Three gaps are named in the tool rather than guessed here**: it reads the
+  specification of the program. **Its gaps are named in the tool rather than guessed here, and that list is
+  the authority — this sentence names the three a reader is most likely to assume are covered, the fourth
+  being the dated measurement stated just above**: it reads the
   *extent* of a script's step table against the largest count the script states and never the per-site label (a
   label repeats at the block it names, so *labels are unique* would go red on a healthy file — the defect R626
   found was a **wrong** label, which no mechanical pairing of table row to block can see); it compares documents
