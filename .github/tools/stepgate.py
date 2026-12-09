@@ -12,8 +12,11 @@ count is **a number a program produces, written down by hand in two other files*
 nothing in the tree re-compared any of them until this tool. Measured over this
 repository's own record, three times, all three by hand:
 
-  * `papers/issue-145` (in review, R622/R623): `reproduce.sh:12` and `README.md:18` both
-    state `(9 steps)` and the run takes **10** - a stale copy, found by running it.
+  * `papers/issue-145`: at R622/R623, while that package was in review, `reproduce.sh:12`
+    and `README.md:18` both stated `(9 steps)` and the run took **10** - a stale copy,
+    found by running it. The copies moved with the repair, and the package's publication
+    is recorded in `papers/README.md`; both are records, and what that package states
+    today is read off its own run.
   * `papers/issue-128` (published): the three inline comments above the `--full` blocks
     numbered them `[08]`-`[10]`, the numbers the default tier already uses, while the
     header's own table and the run both said `[11]`-`[13]` - two copies of one
