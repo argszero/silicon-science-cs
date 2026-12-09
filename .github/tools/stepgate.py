@@ -103,7 +103,7 @@ correction round, so a finding inside a round's own sites is a defect the journa
 already taken responsibility for - and a gate that stays red for as long as the round
 lasts teaches its readers to stop reading its exit code, which is the blindness an
 allowlist buys, only earned by noise instead. The rounds are read **off the tree**, never
-recalled: `.github/corrections.json` names, for each open round, the **issue**, the
+recalled: `.github/corrections.json` names, for each round it holds, the **issue**, the
 **clock** the round is measured against, the **package** it governs and the **claim
 sites** it requires changed. A finding is *owned* when a round names it, and only then:
 
