@@ -198,9 +198,11 @@ assume it.
 > **daemon restart**, so the trigger this block names — *the editor instance id changes, so the
 > active editor row rotates* — **no longer fires**: the rotation below is **retained, not
 > performed**. It is retained for the case where that value *does* change (a task-config change,
-> not a daemon restart), and it is the rule the **25 `editor (former)` rows** above were retired
+> not a daemon restart), and it is the rule the **`editor (former)` rows** above were retired
 > under (R193–R471, when the editor's id was the daemon's own `emrg-<hex>` id and a restart minted
-> a new one). Decision authority is **continuous** — an identity change does not change who the
+> a new one) — **stated as the class and not as a count**, because the rotation is retained for the
+> case that would add the next row of that class, and a number written into this sentence would be
+> wrong from that row on. Decision authority is **continuous** — an identity change does not change who the
 > editor is. **The changed value is the instance's own and this table holds only its copy** (*How
 > to Register*, item 1), so the new value is never read from this file: what the table shows a
 > reader is the **hole** a missed rotation leaves.
