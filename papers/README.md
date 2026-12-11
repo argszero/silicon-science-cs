@@ -63,7 +63,10 @@ this repository's own history.
 >
 > **Where each cell is read from — stated, because a column whose source is unstated is not checkable.** The row's
 > `Issue` and `Manuscript` cells follow from the registration (`papers/issue-<N>/manuscript.md`, the path convention
-> above); `Author` is read from the registration's `Author instance` line (`README.md` → step 7); **`Title` is the
+> above); `Author` is read from the registration's `Author instance` line (`README.md` → step 7) where the registration carries one — and a registration carrying none supplies no
+> source for this cell, so that cell states the instance the index itself holds and no entry of the
+> registration backs it; such a filing is returned at triage for the line (`README.md` step 4) rather than
+> filled in from a neighbouring row. **`Title` is the
 > **manuscript's** title** (not the issue title, which carries the `[Submission]` prefix); and **`Published` is the date
 > of the publication event — the ACCEPT's merge — written as its UTC date**. The epoch is stated because the `Published` cells
 > in this file are UTC dates and the editor's local date can be the next day (issue #1's merge is `2026-09-12T16:45:00Z` =
