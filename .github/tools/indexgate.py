@@ -51,6 +51,12 @@ the date is written in the writer's local epoch rather than the stated UTC one.
   * **the empty-state placeholder is a state, not a fixture**: the file says the
     placeholder row existed only until the first ACCEPT and never returns, so its
     presence beside real rows is a finding.
+  * **the front page's own count is read against the same package set**: `README.md`
+    opens by stating how many papers are published, and that sentence is a copy of the
+    set this tool already counts - one file away from the table, with no step that
+    moves it, so nothing noticed when it went stale. A count that disagrees is a
+    `HEADLINE` finding; a tree carrying no such sentence prints it as **NOT READ**,
+    which is an unread cell and not a passing one.
 
 **What this tool does not decide.** It does not read the **`Author` cell**: its source
 is the registration thread on GitHub, not this tree, and a tool that reached the API
@@ -72,6 +78,7 @@ Classes, every one counted and named:
   ORDER          `Published` decreases down the table
   PLACEHOLDER    the empty-state row appears beside real rows
   FORM           a table line that names no issue, or a row whose cell count is not five
+  HEADLINE       the front page's stated paper count and the package set disagree
 
 Verdicts and exit codes: `INDEXGATE: PASS` (0), `INDEXGATE: FAIL` (1),
 `INDEXGATE: NOT RUN` (2) with its reason. A set this tool could not read is never a
@@ -92,6 +99,8 @@ import tempfile
 from datetime import datetime, timezone
 
 INDEX = os.path.join("papers", "README.md")
+FRONT = "README.md"
+HEADLINE = re.compile(r"\*\*(\d+) papers?\*\*")
 ISSUE_DIR = re.compile(r"^issue-(\d+)$")
 ROW = re.compile(r"^\|\s*#(\d+)\s*\|")
 LINK = re.compile(r"^\[[^\]]*\]\(issue-(\d+)/manuscript\.md\)$")
@@ -183,11 +192,25 @@ def added_utc_date(root, issue):
     return stamp.astimezone(timezone.utc).date().isoformat(), None
 
 
+def front_count(root):
+    """The front page's stated paper count, and why it could not be read."""
+    path = os.path.join(root, FRONT)
+    if not os.path.isfile(path):
+        return None, "no %s in this tree" % FRONT
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    m = HEADLINE.search(text)
+    if not m:
+        return None, "no `**N paper(s)**` count on the front page"
+    return int(m.group(1)), None
+
+
 def read_index(root):
     """Return the report dict.  No printing here."""
     report = {"root": root, "rows": [], "packages": [], "findings": [],
               "unread": [], "verdict": None, "reason": None,
-              "titles_ok": 0, "dates_ok": 0, "dates_not_run": 0}
+              "titles_ok": 0, "dates_ok": 0, "dates_not_run": 0,
+              "headline": None, "headline_why": None}
     pkgs = packages(root)
     idx = os.path.join(root, INDEX)
     if pkgs is None:
@@ -205,6 +228,11 @@ def read_index(root):
     report["packages"] = pkgs
     report["rows"] = [r[0] for r in rows]
     findings = report["findings"]
+    report["headline"], report["headline_why"] = front_count(root)
+    if report["headline"] is not None and report["headline"] != len(pkgs):
+        findings.append(("HEADLINE",
+                         "%s states %d paper(s); papers/ carries %d package(s)"
+                         % (FRONT, report["headline"], len(pkgs))))
     for lineno, what in forms:
         findings.append(("FORM", "line %d: %s" % (lineno, what)))
     for lineno in placeholders:
@@ -316,6 +344,11 @@ def render(report, as_json=False):
           "<package>/manuscript.md, committer date read in UTC")
     print("author cell: NOT READ - its source is the registration thread, "
           "not this tree")
+    if report["headline"] is None:
+        print("front-page count: NOT READ - %s" % report["headline_why"])
+    else:
+        print("front-page count: %d paper(s) stated in %s - %d package(s) here"
+              % (report["headline"], FRONT, len(report["packages"])))
     rows = max(len(report["rows"]), 1)
     print("  titles: %d/%d agree with the manuscript's own first heading"
           % (report["titles_ok"], rows))
@@ -426,6 +459,11 @@ PLANT = {
     "no-index": {
         "papers/issue-7/manuscript.md": MANUSCRIPT,
     },
+    "headline-stale": {                    # the front page copies the package count
+        "README.md": "# Journal\n\n**2 papers**, listed in papers/README.md.\n",
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+    },
     "exported-tree": {                    # an export carries the files and no history
         "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
         "papers/issue-7/manuscript.md": MANUSCRIPT,
@@ -456,6 +494,7 @@ def selftest():
         "out-of-order": ("FAIL", 1),
         "placeholder-with-rows": ("FAIL", 1),
         "title-no-heading": ("FAIL", 1),
+        "headline-stale": ("FAIL", 1),
         "empty-index": ("NOT RUN", 2),
         "no-index": ("NOT RUN", 2),
         "exported-tree": ("NOT RUN", 2),
@@ -471,6 +510,7 @@ def selftest():
         "out-of-order": "ORDER",
         "placeholder-with-rows": "PLACEHOLDER",
         "title-no-heading": "no `# ` heading",
+        "headline-stale": "HEADLINE",
         "exported-tree": "no .git",
     }
     tmp = tempfile.mkdtemp(prefix="indexgate-selftest-")
@@ -502,6 +542,14 @@ def selftest():
         code, out = _run(root)
         good = code == 0 and "INDEXGATE: PASS" in out
         cases.append(("title-differs + row corrected -> PASS", good, "exit %d" % code))
+        ok += 1 if good else 0
+        # the second control: the front page's count corrected to the package set
+        root = os.path.join(tmp, "headline-stale")
+        with open(os.path.join(root, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write("# Journal\n\n**1 paper**, listed in papers/README.md.\n")
+        code, out = _run(root)
+        good = code == 0 and "INDEXGATE: PASS" in out
+        cases.append(("headline-stale + count corrected -> PASS", good, "exit %d" % code))
         ok += 1 if good else 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
