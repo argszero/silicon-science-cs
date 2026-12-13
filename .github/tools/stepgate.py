@@ -367,6 +367,40 @@ def read_package(root, name):
     return rec
 
 
+def _read_outside(raw, root, n):
+    """The copies of a round's numbers that live outside the round's own package.
+
+    The list is required, because an absent one cannot be told from a round that never
+    looked. Each item names the `file` the copy sits in, the `where` that locates it and
+    the `states` it prints. What is read here is one thing and not the other: the named
+    file must be in this tree, so a copy that was moved or deleted is a record problem
+    rather than a silent pass. Whether the number the copy prints is still right is a
+    reading of two texts, and the cycle opener takes it at the step the record names.
+    """
+    if raw is None:
+        return None, ["%s round %d names no `outside` list, so it does not say "
+                      "whether it looked for copies of its numbers outside its "
+                      "package" % (CORRECTIONS, n)]
+    if not isinstance(raw, list):
+        return None, ["%s round %d's `outside` is not a list, so the copies it names "
+                      "cannot be read" % (CORRECTIONS, n)]
+    out, bad = [], []
+    for j, item in enumerate(raw):
+        if not isinstance(item, dict) or not item.get("file"):
+            bad.append("%s round %d's outside entry %d names no `file`, so no copy "
+                       "can be resolved from it" % (CORRECTIONS, n, j + 1))
+            continue
+        path = str(item["file"])
+        if not os.path.isfile(os.path.join(root, path)):
+            bad.append("%s round %d names `%s` as a copy of its numbers, and this "
+                       "tree has no such file" % (CORRECTIONS, n, path))
+            continue
+        out.append({"file": path,
+                    "where": str(item.get("where", "")).strip(),
+                    "states": str(item.get("states", "")).strip()})
+    return out, bad
+
+
 def read_corrections(root):
     """The correction rounds this tree records, and the record's own problems.
 
@@ -401,6 +435,8 @@ def read_corrections(root):
                             % (CORRECTIONS, i + 1, ", ".join(missing)))
             continue
         sites = item.get("sites")
+        outside, bad = _read_outside(item.get("outside"), root, i + 1)
+        problems.extend(bad)
         rounds.append({"issue": item["issue"],
                        "issue_txt": "issue #%s" % item["issue"],
                        "package": str(item["package"]),
@@ -408,6 +444,7 @@ def read_corrections(root):
                        "state": str(item["state"]),
                        "sites": [str(s) for s in sites]
                                 if isinstance(sites, list) else None,
+                       "outside": outside,
                        "used": 0})
     return rounds, problems
 
@@ -539,6 +576,15 @@ def render(report, as_json=False):
             print("    %s  package %s  clock %s  %s  sites: %s"
                   % (r["issue_txt"], r["package"], r["clock"], r["state"],
                      ", ".join(r["sites"]) if r["sites"] else "the whole package"))
+            for c in r["outside"] or []:
+                print("        outside copy: %s%s - states: %s"
+                      % (c["file"], " (%s)" % c["where"] if c["where"] else "",
+                         c["states"] or "not stated"))
+            if r["outside"] is not None and not r["outside"]:
+                print("        outside copies: none named")
+        print("    outside copies: read for the file's presence in this tree, never "
+              "for whether the number it prints is still right - that reading is the "
+              "cycle opener's, at step 0")
     print("instrument: a stated count is a literal `(N steps)` in reproduce.sh / "
           "README.md / manuscript.md, or the computed form "
           "`VAR=$(( $(echo $LIST | wc -w) + K ))`; the script is the authority, the "
@@ -719,10 +765,12 @@ def selftest():
                     json.dumps({"rounds": list(rounds)}, indent=2)}
 
         def round_for(state="open", clock="2026-12-01", sites=("README.md:10",),
-                      package="issue-10", issue=10):
+                      package="issue-10", issue=10, outside=()):
             r = {"issue": issue, "package": package, "clock": clock, "state": state}
             if sites is not None:
                 r["sites"] = list(sites)
+            if outside is not None:
+                r["outside"] = list(outside)
             return r
 
         plant = {
@@ -837,6 +885,25 @@ def selftest():
             # a record that cannot be read excuses nothing, and says so out loud
             "record-unreadable": ({**STALE, ".github/corrections.json": "{not json"},
                                   "FAIL", 1, ["could not be read"]),
+            # the outside half: a copy the round names must still be in this tree, so a
+            # copy that was moved or deleted is a record problem, not a silent pass
+            "outside-copy-present": ({**STALE, **record(round_for(outside=[
+                {"file": "papers/issue-10/README.md",
+                 "where": "the row that states the count",
+                 "states": "9 steps"}]))},
+                                     "PASS", 0,
+                                     ["owned (1)",
+                                      "outside copy: papers/issue-10/README.md",
+                                      "states: 9 steps"]),
+            "outside-copy-gone": ({**STALE, **record(round_for(outside=[
+                {"file": "README.md",
+                 "where": "the row that states the count",
+                 "states": "9 steps"}]))},
+                                  "FAIL", 1,
+                                  ["names `README.md` as a copy", "no such file"]),
+            # and a round that never said whether it looked does not pass by omission
+            "outside-list-absent": ({**STALE, **record(round_for(outside=None))},
+                                    "FAIL", 1, ["names no `outside` list"]),
         }
         for label, (files, want, want_code, members) in plant.items():
             root = os.path.join(tmp, label)
