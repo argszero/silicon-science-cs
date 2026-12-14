@@ -57,6 +57,17 @@ the date is written in the writer's local epoch rather than the stated UTC one.
     moves it, so nothing noticed when it went stale. A count that disagrees is a
     `HEADLINE` finding; a tree carrying no such sentence prints it as **NOT READ**,
     which is an unread cell and not a passing one.
+  * **the front page's `Start here` block is read against what it copies**: its
+    heading counts the picks that follow, and each row recommends a package and gives
+    the command to run. Both halves are copies of objects already held here - the
+    block's own row count, the package set, the index's row set, and the script the
+    `Run it` column names - so a heading that states three while the block lists two,
+    a row pointing at a package the tree does not carry or at a paper the index has no
+    row for, and a `Run it` naming a `reproduce.sh` the package does not ship are all
+    `START HERE` findings. A tree carrying no such block prints it as **NOT READ**.
+    What this does not read is the prose in the middle column: a number inside a
+    sentence is not compared with anything here, and this tool says so rather than
+    letting a pass stand for that comparison.
 
 **What this tool does not decide.** It does not read the **`Author` cell**: its source
 is the registration thread on GitHub, not this tree, and a tool that reached the API
@@ -79,6 +90,11 @@ Classes, every one counted and named:
   PLACEHOLDER    the empty-state row appears beside real rows
   FORM           a table line that names no issue, or a row whose cell count is not five
   HEADLINE       the front page's stated paper count and the package set disagree
+  START HERE     the front page's `Start here` block disagrees with what it copies:
+                 its heading's stated count against the rows it lists; a row that
+                 recommends a package the tree does not carry; a row recommending a
+                 paper with no index row; and a `Run it` command naming a
+                 `reproduce.sh` the package does not ship
 
 Verdicts and exit codes: `INDEXGATE: PASS` (0), `INDEXGATE: FAIL` (1),
 `INDEXGATE: NOT RUN` (2) with its reason. A set this tool could not read is never a
@@ -101,6 +117,14 @@ from datetime import datetime, timezone
 INDEX = os.path.join("papers", "README.md")
 FRONT = "README.md"
 HEADLINE = re.compile(r"\*\*(\d+) papers?\*\*")
+# the front page's `Start here` block: a heading that states how many picks follow,
+# and rows that recommend a package and its own command
+START_HEADING = re.compile(r"^#{2,4}\s+.*\bStart here\b")
+START_COUNT = re.compile(r"\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+papers?\b",
+                         re.I)
+START_ROW = re.compile(r"\]\(papers/issue-(\d+)/manuscript\.md\)")
+NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+           "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 ISSUE_DIR = re.compile(r"^issue-(\d+)$")
 ROW = re.compile(r"^\|\s*#(\d+)\s*\|")
 LINK = re.compile(r"^\[[^\]]*\]\(issue-(\d+)/manuscript\.md\)$")
@@ -205,12 +229,50 @@ def front_count(root):
     return int(m.group(1)), None
 
 
+def start_here(root):
+    """The front page's `Start here` block: the count its heading states, the rows.
+
+    The heading counts the picks that follow it, and each row recommends a package the
+    reader is invited to run. Both halves are copies of objects this tool already
+    holds - the block's own row count, the package set, the index's row set, and the
+    script the `Run it` column names - so both are read here. A tree whose front page
+    carries no such block prints `NOT READ`, which is an unread cell, not a pass.
+    """
+    path = os.path.join(root, FRONT)
+    if not os.path.isfile(path):
+        return None, "no %s in this tree" % FRONT
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().split("\n")
+    begin = None
+    for i, line in enumerate(lines):
+        if START_HEADING.match(line):
+            begin = i
+            break
+    if begin is None:
+        return None, "no `Start here` heading on the front page"
+    end = len(lines)
+    for j in range(begin + 1, len(lines)):
+        if lines[j].startswith("#"):
+            end = j
+            break
+    block = lines[begin:end]
+    m = START_COUNT.search(block[0])
+    stated = NUMBERS.get(m.group(1).lower()) if m else None
+    issues = []
+    for line in block[1:]:
+        m2 = START_ROW.search(line)
+        if m2 and int(m2.group(1)) not in issues:
+            issues.append(int(m2.group(1)))
+    return {"stated": stated, "rows": issues, "line": begin + 1}, None
+
+
 def read_index(root):
     """Return the report dict.  No printing here."""
     report = {"root": root, "rows": [], "packages": [], "findings": [],
               "unread": [], "verdict": None, "reason": None,
               "titles_ok": 0, "dates_ok": 0, "dates_not_run": 0,
-              "headline": None, "headline_why": None}
+              "headline": None, "headline_why": None,
+              "start": None, "start_why": None}
     pkgs = packages(root)
     idx = os.path.join(root, INDEX)
     if pkgs is None:
@@ -233,6 +295,30 @@ def read_index(root):
         findings.append(("HEADLINE",
                          "%s states %d paper(s); papers/ carries %d package(s)"
                          % (FRONT, report["headline"], len(pkgs))))
+    report["start"], report["start_why"] = start_here(root)
+    st = report["start"]
+    if st:
+        if st["stated"] is not None and st["stated"] != len(st["rows"]):
+            findings.append(("START HERE",
+                             "%s:%d states %d paper(s); the block lists %d row(s)"
+                             % (FRONT, st["line"], st["stated"], len(st["rows"]))))
+        for issue in st["rows"]:
+            if issue not in pkgs:
+                findings.append(("START HERE",
+                                 "%s:%d recommends issue-%d, which no papers/ "
+                                 "directory carries" % (FRONT, st["line"], issue)))
+                continue
+            if issue not in report["rows"]:
+                findings.append(("START HERE",
+                                 "%s:%d recommends issue-%d, which has no row in %s - "
+                                 "the front page points at a paper the index does not "
+                                 "carry" % (FRONT, st["line"], issue, INDEX)))
+            if not os.path.isfile(os.path.join(root, "papers", "issue-%d" % issue,
+                                               "reproduce.sh")):
+                findings.append(("START HERE",
+                                 "%s:%d's `Run it` column names reproduce.sh, and "
+                                 "papers/issue-%d ships none"
+                                 % (FRONT, st["line"], issue)))
     for lineno, what in forms:
         findings.append(("FORM", "line %d: %s" % (lineno, what)))
     for lineno in placeholders:
@@ -349,6 +435,14 @@ def render(report, as_json=False):
     else:
         print("front-page count: %d paper(s) stated in %s - %d package(s) here"
               % (report["headline"], FRONT, len(report["packages"])))
+    if report.get("start") is None:
+        print("start-here block: NOT READ - %s" % report.get("start_why"))
+    else:
+        st = report["start"]
+        print("start-here block: %d row(s) listed at %s:%d - heading states %s"
+              % (len(st["rows"]), FRONT, st["line"],
+                 "%d paper(s)" % st["stated"] if st["stated"] is not None
+                 else "no count"))
     rows = max(len(report["rows"]), 1)
     print("  titles: %d/%d agree with the manuscript's own first heading"
           % (report["titles_ok"], rows))
@@ -403,6 +497,19 @@ def _row(n, title, date="2026-10-14", author="argszero", target=None):
 
 
 MANUSCRIPT = "# The Knob Is Not the Curve\n\nBody.\n"
+
+
+def _start(word, *issues):
+    """A front page whose `Start here` heading states `word` over `issues`."""
+    n = len(issues)
+    body = "".join(
+        "| [#%d The Knob Is Not the Curve](papers/issue-%d/manuscript.md) | a claim "
+        "| `cd papers/issue-%d && bash reproduce.sh` |\n" % (i, i, i)
+        for i in issues)
+    return ("# Journal\n\n**%d paper%s**, listed in papers/README.md with the date.\n\n"
+            "### Start here - %s papers, one command each\n\n"
+            "| Paper | The claim, in one line | Run it |\n|---|---|---|\n%s\n"
+            % (n, "" if n == 1 else "s", word, body))
 
 PLANT = {
     "clean": {
@@ -468,6 +575,32 @@ PLANT = {
         "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
         "papers/issue-7/manuscript.md": MANUSCRIPT,
     },
+    # the front page's `Start here` block, and the three copies it makes
+    "start-here-ok": {                    # the heading counts the rows below it
+        "README.md": _start("one", 7),
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+        "papers/issue-7/reproduce.sh": "#!/usr/bin/env bash\n",
+    },
+    "start-here-count": {                 # the heading states a count the block lacks
+        "README.md": _start("two", 7),
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+        "papers/issue-7/reproduce.sh": "#!/usr/bin/env bash\n",
+    },
+    "start-here-norun": {                 # `Run it` names a script the package lacks
+        "README.md": _start("one", 7),
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+    },
+    "start-here-unindexed": {             # the block recommends a paper with no row
+        "README.md": _start("two", 7, 8),
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+        "papers/issue-7/reproduce.sh": "#!/usr/bin/env bash\n",
+        "papers/issue-8/manuscript.md": "# Another Paper\n\nBody.\n",
+        "papers/issue-8/reproduce.sh": "#!/usr/bin/env bash\n",
+    },
 }
 
 # plants whose commit is written at a local-evening UTC instant, so a local-date
@@ -498,6 +631,10 @@ def selftest():
         "empty-index": ("NOT RUN", 2),
         "no-index": ("NOT RUN", 2),
         "exported-tree": ("NOT RUN", 2),
+        "start-here-ok": ("PASS", 0),
+        "start-here-count": ("FAIL", 1),
+        "start-here-norun": ("FAIL", 1),
+        "start-here-unindexed": ("FAIL", 1),
     }
     # each finding must also name the member it caught, not only the verdict
     member = {
@@ -512,6 +649,9 @@ def selftest():
         "title-no-heading": "no `# ` heading",
         "headline-stale": "HEADLINE",
         "exported-tree": "no .git",
+        "start-here-count": "START HERE",
+        "start-here-norun": "ships none",
+        "start-here-unindexed": "has no row in",
     }
     tmp = tempfile.mkdtemp(prefix="indexgate-selftest-")
     cases, ok = [], 0
@@ -550,6 +690,15 @@ def selftest():
         code, out = _run(root)
         good = code == 0 and "INDEXGATE: PASS" in out
         cases.append(("headline-stale + count corrected -> PASS", good, "exit %d" % code))
+        ok += 1 if good else 0
+        # the third control: the block's heading corrected to the rows it lists
+        root = os.path.join(tmp, "start-here-count")
+        with open(os.path.join(root, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write(_start("one", 7))
+        code, out = _run(root)
+        good = code == 0 and "INDEXGATE: PASS" in out
+        cases.append(("start-here-count + heading corrected -> PASS", good,
+                      "exit %d" % code))
         ok += 1 if good else 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
