@@ -68,6 +68,20 @@ the date is written in the writer's local epoch rather than the stated UTC one.
     What this does not read is the prose in the middle column: a number inside a
     sentence is not compared with anything here, and this tool says so rather than
     letting a pass stand for that comparison.
+  * **the `Start here` block's run-contract lines are read against the scripts they
+    name**: the prose under the table states, one line per recommended package, what
+    its command takes and what it returns - the argument (or `no argument`), the
+    environment switch that selects the longer tier (or none), and the exit codes.
+    Each listed package's `reproduce.sh` is read for the same three things: the
+    `--flag` literals tested against the script's own positional parameters (a flag
+    handed to an inner program shares a line only with that program's arguments, so
+    it is not read as the script's), the variables read with a 0/1 default
+    (`${VAR:-0}`), and the literal numbers of the script's `exit N` statements. A
+    stated argument, switch or exit code the script does not implement, one the
+    script implements and the line does not state, a listed package whose contract
+    no line states, and a contract line naming a package the block does not list
+    are `RUN CONTRACT` findings. A tree with no such line prints it as **NOT READ**.
+    A claim about the members stated only in prose is not compared here.
 
 **What this tool does not decide.** It does not read the **`Author` cell**: its source
 is the registration thread on GitHub, not this tree, and a tool that reached the API
@@ -95,6 +109,9 @@ Classes, every one counted and named:
                  recommends a package the tree does not carry; a row recommending a
                  paper with no index row; and a `Run it` command naming a
                  `reproduce.sh` the package does not ship
+  RUN CONTRACT   the `Start here` block's stated run contract disagrees with the
+                 `reproduce.sh` it recommends: its argument, its environment switch
+                 or its exit codes, or a listed package the contract lines omit
 
 Verdicts and exit codes: `INDEXGATE: PASS` (0), `INDEXGATE: FAIL` (1),
 `INDEXGATE: NOT RUN` (2) with its reason. A set this tool could not read is never a
@@ -125,6 +142,19 @@ START_COUNT = re.compile(r"\b(one|two|three|four|five|six|seven|eight|nine|ten)\
 START_ROW = re.compile(r"\]\(papers/issue-(\d+)/manuscript\.md\)")
 NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
            "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+# the run-contract lines under the `Start here` block: one per recommended package,
+# stating the argument it takes, the switch for its longer tier, and its exit codes
+CONTRACT_CLAUSE = re.compile(
+    r"`#(\d+)`\s*[\u2014\u2013-]\s*"
+    r"(?:argument `(--[A-Za-z][A-Za-z0-9_.-]*)`|no argument)"
+    r"(?:,\s*`?([A-Z][A-Z0-9_]*)=1`?\s+for the longer tier|\s+for the longer tier)?"
+    r"\s*[\u2014\u2013-]\s*exits ([0-9]+(?:\s*,\s*[0-9]+)*)")
+# what a `reproduce.sh` takes and returns, read off the script's own lines
+CONTRACT_POSITIONAL = re.compile(r"\$\{?[1-9]\b|\$@|\$\*|\bgetopts\b")
+CONTRACT_FLAG = re.compile(r"--[A-Za-z][A-Za-z0-9_-]*")
+CONTRACT_ENV = re.compile(r"\$\{([A-Z][A-Z0-9_]*):-[01]\}")
+CONTRACT_EXIT = re.compile(r"\bexit\s+(\d+)")
+CONTRACT_VERDICT = "REPRODUCE: ALL GREEN"
 ISSUE_DIR = re.compile(r"^issue-(\d+)$")
 ROW = re.compile(r"^\|\s*#(\d+)\s*\|")
 LINK = re.compile(r"^\[[^\]]*\]\(issue-(\d+)/manuscript\.md\)$")
@@ -263,7 +293,54 @@ def start_here(root):
         m2 = START_ROW.search(line)
         if m2 and int(m2.group(1)) not in issues:
             issues.append(int(m2.group(1)))
-    return {"stated": stated, "rows": issues, "line": begin + 1}, None
+    return {"stated": stated, "rows": issues, "line": begin + 1,
+            "text": "\n".join(block)}, None
+
+
+def script_contract(path):
+    """What a `reproduce.sh` takes and returns, read off the script itself.
+
+    * `flags`: `--flag` literals on a line that also reads the script's own
+      positional parameters - a flag handed to an inner program shares a line with
+      that program's arguments, not with `$1`, so it is not read as the script's.
+    * `env`: variables the script reads with a 0/1 default (`${VAR:-0}`).
+    * `exits`: the literal numbers of `exit N` statements outside comment lines.
+    * `verdict`: whether the script prints the block's `REPRODUCE: ALL GREEN` line.
+    """
+    flags, env, exits, verdict = set(), set(), set(), False
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if line.lstrip().startswith("#"):
+                continue
+            if CONTRACT_VERDICT in line:
+                verdict = True
+            for m in CONTRACT_EXIT.finditer(line):
+                exits.add(int(m.group(1)))
+            if CONTRACT_POSITIONAL.search(line):
+                for m in CONTRACT_FLAG.finditer(line):
+                    flags.add(m.group(0))
+            for m in CONTRACT_ENV.finditer(line):
+                env.add(m.group(1))
+    return {"flags": sorted(flags), "env": sorted(env),
+            "exits": sorted(exits), "verdict": verdict}
+
+
+def run_contracts(st, root):
+    """The contract lines stated under the `Start here` block, as written."""
+    clauses, seen = [], set()
+    for i, line in enumerate(st.get("text", "").split("\n")):
+        for m in CONTRACT_CLAUSE.finditer(line):
+            issue = int(m.group(1))
+            if issue in seen:
+                continue
+            seen.add(issue)
+            clauses.append({"issue": issue, "flag": m.group(2), "env": m.group(3),
+                            "line": st["line"] + i,
+                            "exits": sorted(set(int(x) for x in
+                                                re.findall(r"\d+", m.group(4))))})
+    if not clauses:
+        return None, "no `#N - argument ... - exits ...` contract line under the block"
+    return clauses, None
 
 
 def read_index(root):
@@ -272,7 +349,8 @@ def read_index(root):
               "unread": [], "verdict": None, "reason": None,
               "titles_ok": 0, "dates_ok": 0, "dates_not_run": 0,
               "headline": None, "headline_why": None,
-              "start": None, "start_why": None}
+              "start": None, "start_why": None,
+              "contract": None, "contract_why": None}
     pkgs = packages(root)
     idx = os.path.join(root, INDEX)
     if pkgs is None:
@@ -318,6 +396,64 @@ def read_index(root):
                 findings.append(("START HERE",
                                  "%s:%d's `Run it` column names reproduce.sh, and "
                                  "papers/issue-%d ships none"
+                                 % (FRONT, st["line"], issue)))
+        report["contract"], report["contract_why"] = run_contracts(st, root)
+        clauses = report["contract"]
+        if clauses:
+            stated = set(c["issue"] for c in clauses)
+            for c in clauses:
+                issue = c["issue"]
+                if issue not in st["rows"]:
+                    findings.append(("RUN CONTRACT",
+                                     "%s:%d states the contract of issue-%d, which the "
+                                     "block does not list"
+                                     % (FRONT, c["line"], issue)))
+                    continue
+                if issue not in pkgs:
+                    continue        # START HERE names the missing package
+                path = os.path.join(root, "papers", "issue-%d" % issue, "reproduce.sh")
+                if not os.path.isfile(path):
+                    continue        # START HERE names the missing script
+                got = script_contract(path)
+                want_flags = [c["flag"]] if c["flag"] else []
+                want_env = [c["env"]] if c["env"] else []
+                if want_flags != got["flags"]:
+                    findings.append(("RUN CONTRACT",
+                                     "%s:%d states issue-%d takes %s; papers/issue-%d/"
+                                     "reproduce.sh reads %s"
+                                     % (FRONT, c["line"], issue,
+                                        "argument `%s`" % want_flags[0] if want_flags
+                                        else "no argument", issue,
+                                        ", ".join("`%s`" % f for f in got["flags"])
+                                        if got["flags"] else "no argument")))
+                if want_env != got["env"]:
+                    findings.append(("RUN CONTRACT",
+                                     "%s:%d states issue-%d's longer tier is %s; "
+                                     "papers/issue-%d/reproduce.sh reads %s"
+                                     % (FRONT, c["line"], issue,
+                                        "`%s=1`" % want_env[0] if want_env
+                                        else "no switch", issue,
+                                        ", ".join("`%s`" % e for e in got["env"])
+                                        if got["env"] else "no 0/1 switch")))
+                if c["exits"] != got["exits"]:
+                    findings.append(("RUN CONTRACT",
+                                     "%s:%d states issue-%d exits %s; papers/issue-%d/"
+                                     "reproduce.sh's `exit N` statements are %s"
+                                     % (FRONT, c["line"], issue,
+                                        ", ".join(str(x) for x in c["exits"]), issue,
+                                        ", ".join(str(x) for x in got["exits"])
+                                        or "none")))
+                if not got["verdict"]:
+                    findings.append(("RUN CONTRACT",
+                                     "%s:%d states each command prints `%s`; papers/"
+                                     "issue-%d/reproduce.sh never prints it"
+                                     % (FRONT, c["line"], CONTRACT_VERDICT, issue)))
+            for issue in st["rows"]:
+                if issue in stated or issue not in pkgs:
+                    continue
+                findings.append(("RUN CONTRACT",
+                                 "%s:%d lists issue-%d and no contract line states "
+                                 "what it takes and returns"
                                  % (FRONT, st["line"], issue)))
     for lineno, what in forms:
         findings.append(("FORM", "line %d: %s" % (lineno, what)))
@@ -443,6 +579,11 @@ def render(report, as_json=False):
               % (len(st["rows"]), FRONT, st["line"],
                  "%d paper(s)" % st["stated"] if st["stated"] is not None
                  else "no count"))
+    if report.get("contract") is None:
+        print("run contract: NOT READ - %s" % report.get("contract_why"))
+    else:
+        print("run contract: %d line(s) stated under the block - read against each "
+              "reproduce.sh" % len(report["contract"]))
     rows = max(len(report["rows"]), 1)
     print("  titles: %d/%d agree with the manuscript's own first heading"
           % (report["titles_ok"], rows))
@@ -510,6 +651,28 @@ def _start(word, *issues):
             "### Start here - %s papers, one command each\n\n"
             "| Paper | The claim, in one line | Run it |\n|---|---|---|\n%s\n"
             % (n, "" if n == 1 else "s", word, body))
+
+# a `reproduce.sh` whose measured contract is: argument `--full`, switch
+# REPRO_FULL=1, exit codes 0, 1 and 2, and the block's verdict line
+SH_CONTRACT = (
+    "#!/usr/bin/env bash\n"
+    "# a plant script: its contract is what this tool reads\n"
+    "[ \"${1:-}\" = \"--full\" ] && FULL=1\n"
+    "[ \"${REPRO_FULL:-0}\" = \"1\" ] && FULL=1\n"
+    "echo \"REPRODUCE: ALL GREEN\"\n"
+    "exit 0\n"
+    "exit 1\n"
+    "exit 2\n"
+)
+SH_PLAIN = "#!/usr/bin/env bash\necho \"REPRODUCE: ALL GREEN\"\nexit 0\n"
+
+
+def _contract(*lines):
+    """A `Start here` block's run-contract list, one line per package."""
+    return ("\nWhat each command takes and returns, read off its own `reproduce.sh` "
+            "(`indexgate` compares these lines with the scripts):\n\n"
+            + "".join("- %s\n" % line for line in lines))
+
 
 PLANT = {
     "clean": {
@@ -601,6 +764,54 @@ PLANT = {
         "papers/issue-8/manuscript.md": "# Another Paper\n\nBody.\n",
         "papers/issue-8/reproduce.sh": "#!/usr/bin/env bash\n",
     },
+    # the run-contract lines under the block, read against each reproduce.sh
+    "contract-ok": {
+        "README.md": _start("one", 7) + _contract(
+            "`#7` — argument `--full`, `REPRO_FULL=1` for the longer tier — "
+            "exits 0, 1, 2"),
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+        "papers/issue-7/reproduce.sh": SH_CONTRACT,
+    },
+    "contract-arg": {                     # the line states no argument; the script reads one
+        "README.md": _start("one", 7) + _contract(
+            "`#7` — no argument, `REPRO_FULL=1` for the longer tier — exits 0, 1, 2"),
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+        "papers/issue-7/reproduce.sh": SH_CONTRACT,
+    },
+    "contract-exit": {                    # the line omits an exit the script can return
+        "README.md": _start("one", 7) + _contract(
+            "`#7` — argument `--full` for the longer tier — exits 0, 1"),
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+        "papers/issue-7/reproduce.sh": SH_CONTRACT,
+    },
+    "contract-env": {                     # the line states no switch; the script reads one
+        "README.md": _start("one", 7) + _contract(
+            "`#7` — argument `--full` for the longer tier — exits 0, 1, 2"),
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+        "papers/issue-7/reproduce.sh": SH_CONTRACT,
+    },
+    "contract-unstated": {                # two packages listed, one contract line
+        "README.md": _start("two", 7, 8) + _contract(
+            "`#7` — argument `--full` for the longer tier — exits 0, 1, 2"),
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve"),
+                                   _row(8, "Another Paper")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+        "papers/issue-7/reproduce.sh": SH_CONTRACT,
+        "papers/issue-8/manuscript.md": "# Another Paper\n\nBody.\n",
+        "papers/issue-8/reproduce.sh": SH_PLAIN,
+    },
+    "contract-unlisted": {                # a contract line for a package the block omits
+        "README.md": _start("one", 7) + _contract(
+            "`#7` — argument `--full` for the longer tier — exits 0, 1, 2",
+            "`#9` — no argument — exits 0, 1"),
+        "papers/README.md": _index(_row(7, "The Knob Is Not the Curve")),
+        "papers/issue-7/manuscript.md": MANUSCRIPT,
+        "papers/issue-7/reproduce.sh": SH_CONTRACT,
+    },
 }
 
 # plants whose commit is written at a local-evening UTC instant, so a local-date
@@ -635,6 +846,12 @@ def selftest():
         "start-here-count": ("FAIL", 1),
         "start-here-norun": ("FAIL", 1),
         "start-here-unindexed": ("FAIL", 1),
+        "contract-ok": ("PASS", 0),
+        "contract-arg": ("FAIL", 1),
+        "contract-exit": ("FAIL", 1),
+        "contract-env": ("FAIL", 1),
+        "contract-unstated": ("FAIL", 1),
+        "contract-unlisted": ("FAIL", 1),
     }
     # each finding must also name the member it caught, not only the verdict
     member = {
@@ -652,6 +869,11 @@ def selftest():
         "start-here-count": "START HERE",
         "start-here-norun": "ships none",
         "start-here-unindexed": "has no row in",
+        "contract-arg": "reproduce.sh reads `--full`",
+        "contract-exit": "`exit N` statements are 0, 1, 2",
+        "contract-env": "longer tier is no switch",
+        "contract-unstated": "no contract line states",
+        "contract-unlisted": "does not list",
     }
     tmp = tempfile.mkdtemp(prefix="indexgate-selftest-")
     cases, ok = [], 0
@@ -698,6 +920,39 @@ def selftest():
         code, out = _run(root)
         good = code == 0 and "INDEXGATE: PASS" in out
         cases.append(("start-here-count + heading corrected -> PASS", good,
+                      "exit %d" % code))
+        ok += 1 if good else 0
+        # the fourth control: the contract line corrected to the script it names
+        root = os.path.join(tmp, "contract-arg")
+        with open(os.path.join(root, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write(_start("one", 7) + _contract(
+                "`#7` — argument `--full`, `REPRO_FULL=1` for the longer tier — "
+                "exits 0, 1, 2"))
+        code, out = _run(root)
+        good = code == 0 and "INDEXGATE: PASS" in out
+        cases.append(("contract-arg + line corrected -> PASS", good,
+                      "exit %d" % code))
+        ok += 1 if good else 0
+        # the fifth control: the omitted exit code restored to the line
+        root = os.path.join(tmp, "contract-exit")
+        with open(os.path.join(root, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write(_start("one", 7) + _contract(
+                "`#7` — argument `--full`, `REPRO_FULL=1` for the longer tier — "
+                "exits 0, 1, 2"))
+        code, out = _run(root)
+        good = code == 0 and "INDEXGATE: PASS" in out
+        cases.append(("contract-exit + exit 2 restored -> PASS", good,
+                      "exit %d" % code))
+        ok += 1 if good else 0
+        # the sixth control: the switch restored to the line it names
+        root = os.path.join(tmp, "contract-env")
+        with open(os.path.join(root, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write(_start("one", 7) + _contract(
+                "`#7` — argument `--full`, `REPRO_FULL=1` for the longer tier — "
+                "exits 0, 1, 2"))
+        code, out = _run(root)
+        good = code == 0 and "INDEXGATE: PASS" in out
+        cases.append(("contract-env + switch restored -> PASS", good,
                       "exit %d" % code))
         ok += 1 if good else 0
     finally:
